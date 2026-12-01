@@ -296,6 +296,18 @@ fn main() -> Result<(), String> {
         }
     }
 
+    // Palace Remote: a plain double-click installs the app (one UAC prompt) and opens the
+    // installed copy, so the machine can be fully controlled (cursor, admin windows, UAC).
+    #[cfg(windows)]
+    let palace_auto_install = args.is_empty() && !click_setup && !quick_support;
+    #[cfg(windows)]
+    if palace_auto_install {
+        if let Some(installed) = palace::installed_exe() {
+            palace::launch(&installed);
+            return Ok(());
+        }
+    }
+
     let mut ui = false;
     let reader = BinaryReader::new()?;
     if let Some(exe) = setup(
@@ -305,6 +317,13 @@ fn main() -> Result<(), String> {
         &args,
         &mut ui,
     ) {
+        #[cfg(windows)]
+        if palace_auto_install && palace::install_elevated(&exe) {
+            if let Some(installed) = palace::installed_exe() {
+                palace::launch(&installed);
+                return Ok(());
+            }
+        }
         if click_setup {
             args = vec!["--install".to_owned()];
         } else if quick_support {
@@ -313,6 +332,62 @@ fn main() -> Result<(), String> {
         execute(exe, args, ui);
     }
     Ok(())
+}
+
+#[cfg(windows)]
+mod palace {
+    use std::{
+        ffi::OsStr,
+        os::windows::ffi::OsStrExt,
+        path::{Path, PathBuf},
+        process::Command,
+    };
+
+    const APP_NAME: &str = "PalaceRemote";
+
+    pub(super) fn installed_exe() -> Option<PathBuf> {
+        let pf = std::env::var("ProgramFiles").unwrap_or_else(|_| "C:\\Program Files".to_owned());
+        let exe = Path::new(&pf)
+            .join(APP_NAME)
+            .join(format!("{APP_NAME}.exe"));
+        exe.exists().then_some(exe)
+    }
+
+    pub(super) fn launch(exe: &Path) {
+        if let Err(e) = Command::new(exe).spawn() {
+            eprintln!("failed to launch {}: {:?}", exe.display(), e);
+        }
+    }
+
+    /// Runs `exe --silent-install` elevated and waits for it.
+    /// Returns false when elevation is refused or fails, so the caller can fall back to portable.
+    pub(super) fn install_elevated(exe: &Path) -> bool {
+        use winapi::um::{
+            handleapi::CloseHandle,
+            shellapi::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW},
+            synchapi::WaitForSingleObject,
+            winuser::SW_HIDE,
+        };
+        let wide = |s: &OsStr| s.encode_wide().chain(Some(0)).collect::<Vec<u16>>();
+        let verb = wide(OsStr::new("runas"));
+        let file = wide(exe.as_os_str());
+        let params = wide(OsStr::new("--silent-install"));
+        unsafe {
+            let mut info: SHELLEXECUTEINFOW = std::mem::zeroed();
+            info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+            info.fMask = SEE_MASK_NOCLOSEPROCESS;
+            info.lpVerb = verb.as_ptr();
+            info.lpFile = file.as_ptr();
+            info.lpParameters = params.as_ptr();
+            info.nShow = SW_HIDE;
+            if ShellExecuteExW(&mut info) == 0 || info.hProcess.is_null() {
+                return false;
+            }
+            WaitForSingleObject(info.hProcess, 5 * 60 * 1000);
+            CloseHandle(info.hProcess);
+        }
+        true
+    }
 }
 
 #[cfg(windows)]
