@@ -155,18 +155,30 @@ jobs:
           mv ./flutter/build/windows/x64/runner/Release ./palace
           if (-not (Test-Path ./palace/${{ env.APP_NAME }}.exe)) { throw "${{ env.APP_NAME }}.exe not found in build output" }
 
-          # Virtual display driver (headless machines)
-          Invoke-WebRequest -Uri https://github.com/rustdesk-org/rdev/releases/download/usbmmidd_v2/usbmmidd_v2.zip -OutFile usbmmidd_v2.zip
-          if ((Get-FileHash usbmmidd_v2.zip -Algorithm SHA256).Hash -ne '629b51e9944762bae73948171c65d09a79595cf4c771a82ebc003fbba5b24f51') { throw 'usbmmidd_v2.zip: SHA-256 mismatch' }
-          Expand-Archive usbmmidd_v2.zip -DestinationPath .
-          Remove-Item -Path usbmmidd_v2\Win32 -Recurse
-          Remove-Item -Path "usbmmidd_v2\deviceinstaller64.exe", "usbmmidd_v2\deviceinstaller.exe", "usbmmidd_v2\usbmmidd.bat"
-          mv -Force .\usbmmidd_v2 ./palace
+          # GitHub release downloads sometimes fail transiently (e.g. "jwt:expired"): retry.
+          function Get-Download($uri, $out) {
+            for ($i = 1; $i -le 6; $i++) {
+              try { Invoke-WebRequest -Uri $uri -OutFile $out -ErrorAction Stop; return } catch {
+                Write-Host "Download failed ($i/6): $uri - $($_.Exception.Message)"; Start-Sleep -Seconds (10 * $i)
+              }
+            }
+            throw "Download failed: $uri"
+          }
+
+          # Virtual display driver (headless machines) - optional
+          try {
+            Get-Download https://github.com/rustdesk-org/rdev/releases/download/usbmmidd_v2/usbmmidd_v2.zip usbmmidd_v2.zip
+            if ((Get-FileHash usbmmidd_v2.zip -Algorithm SHA256).Hash -ne '629b51e9944762bae73948171c65d09a79595cf4c771a82ebc003fbba5b24f51') { Write-Output "::error::usbmmidd_v2.zip: SHA-256 mismatch"; exit 1 }
+            Expand-Archive usbmmidd_v2.zip -DestinationPath .
+            Remove-Item -Path usbmmidd_v2\Win32 -Recurse
+            Remove-Item -Path "usbmmidd_v2\deviceinstaller64.exe", "usbmmidd_v2\deviceinstaller.exe", "usbmmidd_v2\usbmmidd.bat"
+            mv -Force .\usbmmidd_v2 ./palace
+          } catch { Write-Output "::warning::virtual display driver skipped: $($_.Exception.Message)" }
 
           # Remote printer driver
           try {
-            Invoke-WebRequest -Uri https://github.com/rustdesk/hbb_common/releases/download/driver/rustdesk_printer_driver_v4-1.4.zip -OutFile rustdesk_printer_driver_v4-1.4.zip
-            Invoke-WebRequest -Uri https://github.com/rustdesk/hbb_common/releases/download/driver/printer_driver_adapter.zip -OutFile printer_driver_adapter.zip
+            Get-Download https://github.com/rustdesk/hbb_common/releases/download/driver/rustdesk_printer_driver_v4-1.4.zip rustdesk_printer_driver_v4-1.4.zip
+            Get-Download https://github.com/rustdesk/hbb_common/releases/download/driver/printer_driver_adapter.zip printer_driver_adapter.zip
             $ok1 = (Get-FileHash rustdesk_printer_driver_v4-1.4.zip -Algorithm SHA256).Hash -eq 'c4cf4d3b48c4d9079b243edc43bb1db03b076282bc259c9f49883e9db20fa8b5'
             $ok2 = (Get-FileHash printer_driver_adapter.zip -Algorithm SHA256).Hash -eq 'e90e5d52c8807b4c6293c78a52479338715e0bf396b1b34802777b8c452e6781'
             if ($ok1 -and $ok2) {
