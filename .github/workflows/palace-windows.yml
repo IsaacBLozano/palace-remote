@@ -52,6 +52,9 @@ jobs:
     name: Windows x64
     needs: [generate-bridge, build-topmost-window]
     runs-on: windows-2022
+    env:
+      # Signing turns on once the SignPath secret exists (see CODE_SIGNING_POLICY.md).
+      SIGNPATH_ENABLED: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
     steps:
       - name: Export GitHub Actions cache environment variables
         uses: actions/github-script@d7906e4ad0b1822421a7e6a35d5ca353c962f410 # v6
@@ -236,11 +239,32 @@ jobs:
           Get-ChildItem ./out | Format-Table Name, Length
 
       - name: Upload build artifact
+        id: upload
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: PalaceRemote-windows-x64
           path: ./out
           if-no-files-found: error
+
+      - name: Sign with SignPath (manual approval)
+        if: env.SIGNPATH_ENABLED == 'true'
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'palace-remote' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          github-artifact-id: ${{ steps.upload.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: ./signed
+
+      - name: Use signed files
+        if: env.SIGNPATH_ENABLED == 'true'
+        shell: bash
+        run: |
+          cp -f ./signed/PalaceRemote-x64.exe ./signed/PalaceRemote-x64.msi ./out/
+          ls -l ./out
 
       - name: Publish "latest" release
         if: github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch'
@@ -251,7 +275,7 @@ jobs:
           gh release delete latest --yes --cleanup-tag 2>/dev/null || true
           gh release create latest ./out/PalaceRemote-x64.exe ./out/PalaceRemote-x64.msi \
             --target "$GITHUB_SHA" --title "Palace Remote (ultima versao)" \
-            --notes "Build automatico de ${GITHUB_SHA::7}. Baixe PalaceRemote-x64.exe (uso direto/instalacao) ou PalaceRemote-x64.msi (instalacao em massa)."
+            --notes "Build automatico de ${GITHUB_SHA::7}. Baixe PalaceRemote-x64.exe (uso direto/instalacao) ou PalaceRemote-x64.msi (instalacao em massa). Code signing policy: https://github.com/${{ github.repository }}/blob/master/CODE_SIGNING_POLICY.md"
 
       - name: Publish tagged release
         if: startsWith(github.ref, 'refs/tags/v')

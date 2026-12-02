@@ -42,6 +42,10 @@ Sem os secrets, o app usa os servidores públicos do RustDesk (funciona, mas é 
   cores em `MyTheme` (`flutter/lib/common.dart`).
 - Atualização automática do RustDesk desativada (o app nunca se "atualiza" para o RustDesk).
 
+## Code signing policy
+
+Veja [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) e a [política de privacidade](PRIVACY.md).
+
 ## Observação sobre assinatura
 
 O executável não é assinado digitalmente, então o Windows SmartScreen pode mostrar

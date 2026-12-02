@@ -366,9 +366,29 @@ mod palace {
             handleapi::CloseHandle,
             shellapi::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW},
             synchapi::WaitForSingleObject,
-            winuser::SW_HIDE,
+            winuser::{MessageBoxW, IDYES, MB_ICONQUESTION, MB_SETFOREGROUND, MB_YESNO, SW_HIDE},
         };
         let wide = |s: &OsStr| s.encode_wide().chain(Some(0)).collect::<Vec<u16>>();
+        let title = wide(OsStr::new("Palace Remote"));
+        let text = wide(OsStr::new(
+            "O Palace Remote será instalado neste computador (serviço do Windows) para permitir \
+             o acesso remoto.\n\n\
+             Ele se conecta a um servidor de ID/retransmissão para receber conexões. Ninguém \
+             acessa este computador sem o ID e a senha exibidos na tela. Pode ser desinstalado \
+             a qualquer momento em Configurações > Aplicativos.\n\n\
+             Deseja instalar agora?\n(Não = abrir sem instalar)",
+        ));
+        let answer = unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                text.as_ptr(),
+                title.as_ptr(),
+                MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND,
+            )
+        };
+        if answer != IDYES {
+            return false;
+        }
         let verb = wide(OsStr::new("runas"));
         let file = wide(exe.as_os_str());
         let params = wide(OsStr::new("--silent-install"));
