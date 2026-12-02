@@ -44,6 +44,8 @@ Sem os secrets, o app usa os servidores públicos do RustDesk (funciona, mas é 
 
 ## Code signing policy
 
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
 Veja [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) e a [política de privacidade](PRIVACY.md).
 
 ## Observação sobre assinatura
